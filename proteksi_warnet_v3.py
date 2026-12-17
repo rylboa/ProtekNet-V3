@@ -9,8 +9,8 @@ import getpass
 import secrets
 from ctypes import wintypes
 
-APP_NAME = "Proteksi Warnet - Client v3.2"
-APP_TITLE = "PROTEKSI WARNET - AKUN CLIENT v3.2"
+APP_NAME = "Proteksi Warnet - Client v3.3"
+APP_TITLE = "PROTEKSI WARNET - AKUN CLIENT v3.3"
 
 # ======================================================
 # V3.2 - FIX AKAR MASALAH
@@ -22,7 +22,12 @@ APP_TITLE = "PROTEKSI WARNET - AKUN CLIENT v3.2"
 PROGRAM_DATA = os.environ.get("ProgramData", r"C:\ProgramData")
 CONFIG_DIR = os.path.join(PROGRAM_DATA, "ProteksiWarnet")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "admin_config.json")
-BACKUP_FILE = os.path.join(CONFIG_DIR, "backup_policy.json")
+BACKUP_FILE = os.path.join(CONFIG_DIR, "backup_policy.json")  # legacy, untuk kompatibilitas v3.2
+
+def get_backup_file_for_sid(sid):
+    # V3.3 FIX: backup dipisah per akun, biar unlock Admin tidak ketukar dengan backup Client
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in sid)
+    return os.path.join(CONFIG_DIR, f"backup_policy_{safe}.json")
 DEFAULT_PASSWORD = "warnet123"
 PBKDF2_ITERATIONS = 600_000
 PROTECTED_USERS = {"administrator", "admin", "administrador", "system"}
@@ -277,8 +282,13 @@ def terapkan():
     for path, name, _ in POLICIES:
         backup["policies"][f"{path}|{name}"] = read_reg_target(path, name)
     backup["disallow_old"] = read_all_disallow_target()
+    # V3.3: simpan backup per-SID target, bukan 1 file barengan
+    backup_file = get_backup_file_for_sid(sid)
     if ensure_config_dir():
         try:
+            with open(backup_file, "w") as f:
+                json.dump(backup, f, indent=2)
+            # Simpan juga ke file lama biar v3.2 masih bisa baca
             with open(BACKUP_FILE, "w") as f:
                 json.dump(backup, f, indent=2)
         except Exception as e:
@@ -310,9 +320,12 @@ def kembalikan():
     for i in range(1, 31):
         delete_reg_target(DISALLOW_REL, str(i))
     delete_reg_target(r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "DisallowRun")
-    if os.path.exists(BACKUP_FILE):
+    # V3.3: baca backup milik SID target ini dulu
+    backup_file = get_backup_file_for_sid(sid)
+    _bf = backup_file if os.path.exists(backup_file) else BACKUP_FILE
+    if os.path.exists(_bf):
         try:
-            with open(BACKUP_FILE) as f:
+            with open(_bf) as f:
                 backup = json.load(f)
             if isinstance(backup, dict) and "policies" in backup:
                 for k, v in backup["policies"].items():
