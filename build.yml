@@ -1,0 +1,92 @@
+name: Build Proteksi Warnet v3
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      app_version:
+        description: "Versi aplikasi (contoh: v3.0.0)"
+        required: false
+        default: "v3.0.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build .exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $ver = "${{ github.ref_name }}" }
+          elseif ("${{ inputs.app_version }}" -ne "") { $ver = "${{ inputs.app_version }}" }
+          else { $ver = "v3.0.0" }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "Building version: $ver"
+
+      - name: Build EXE with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --clean `
+            --name "ProteksiWarnet-v3-${{ steps.version.outputs.version }}" `
+            --icon "assets/icon.ico" `
+            --add-data "assets;assets" `
+            proteksi_warnet_v3.py
+          dir dist
+
+      - name: Upload EXE as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProteksiWarnet-v3-${{ steps.version.outputs.version }}-windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release (hanya kalau push tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
+          body: |
+            ## Proteksi Warnet - Client v3 ${{ steps.version.outputs.version }}
+
+            ### Cara pakai
+            1. Download `.exe` di bawah ini
+            2. Copy ke PC Client
+            3. Login ke akun **CLIENT** (bukan Admin)
+            4. Klik kanan .exe > **Run as administrator**
+            5. Masukkan password Admin > klik **TERAPKAN PROTEKSI**
+            6. Logoff / Restart
+
+            ### Yang baru di v3
+            - Password PBKDF2 + Salt (bukan SHA256 polos)
+            - Config di %ProgramData% (tidak bisa di-reset client)
+            - DisableCMD = 2 (blokir CMD + .bat)
+            - Blokir wt.exe, mmc.exe, regedit, taskmgr
+            - Anti salah lock akun Admin
+            - Backup & Restore DisallowRun yang benar
+
+            > ⚠️ Jangan jalankan di akun Admin. Jalankan di akun Client dengan Run as Administrator.
